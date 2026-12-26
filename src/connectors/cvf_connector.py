@@ -48,6 +48,16 @@ _CONFERENCES: dict[str, tuple[str, str, str, int]] = {
 }
 
 
+def _pdf_link(href: str) -> str:
+    """Resolve PDF paths only on the CVF listing origin."""
+    try:
+        url = urljoin(f"{_BASE}/", href)
+        path = urlsplit(url).path
+    except ValueError:
+        return ""
+    return url if url.startswith(f"{_BASE}/") and path.lower().endswith(".pdf") else ""
+
+
 class _CVFListParser(HTMLParser):
     """Parse the CVF all-papers listing page.
 
@@ -80,6 +90,8 @@ class _CVFListParser(HTMLParser):
         cls = attr_dict.get("class", "")
 
         if tag == "dt":
+            self._dd_depth = 0
+            self._in_authors_dd = self._in_abstract = self._in_ptitle = False
             self._pending_links = None
             self._in_links_dd = False
 
@@ -101,16 +113,15 @@ class _CVFListParser(HTMLParser):
             self._dd_depth += 1
 
         elif tag == "a" and self._in_links_dd and self._pending_links is not None:
-            href = attr_dict.get("href") or ""
-            path = urlsplit(href).path
-            if "/papers/" in path and path.lower().endswith(".pdf"):
-                self._pending_links["pdf_url"] = urljoin(f"{_BASE}/", href)
+            pdf = _pdf_link(attr_dict.get("href") or "")
+            if pdf and "/papers/" in urlsplit(pdf).path:
+                self._pending_links["pdf_url"] = pdf
 
         elif tag == "input" and self._current is not None:
             name = attr_dict.get("name", "")
             val  = attr_dict.get("value", "")
-            if name == "paper_src" and val:
-                self._current["pdf_url"] = f"{_BASE}/{val}" if not val.startswith("http") else val
+            if name == "paper_src" and val and (pdf := _pdf_link(val)):
+                self._current["pdf_url"] = pdf
 
         elif tag == "div" and "abstract" in cls and self._current is not None:
             self._in_abstract = True
